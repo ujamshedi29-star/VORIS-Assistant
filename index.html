@@ -474,7 +474,16 @@ function checkReminders(){
    alerted.add(key);
    try{
     if('Notification' in window&&Notification.permission==='granted'){
-     new Notification('VORIS Assistant',{body:x.name});
+     
+navigator.serviceWorker.ready
+ .then(reg => reg.showNotification('VORIS Assistant', {
+   body: x.name,
+   icon: './icon-192.png',
+   vibrate: [300, 100, 300],
+   tag: 'voris-' + x.id
+ }))
+ .catch(e => status('Ошибка: ' + e.message));
+
     }
    }catch(e){}
   }
