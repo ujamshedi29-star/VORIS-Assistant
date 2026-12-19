@@ -431,18 +431,75 @@ $('form').onsubmit=e=>{
  });
 };
 
+const VAPID_PUBLIC_KEY =
+'BH4NhkndRDMfU0DfhSYfwjonfa5k_PR-lm9S16Su0BM6lzEGzBZzhc73UcO8Ca0yvctyTtGEW-tJAvblbIhXWKM';
+
+function vapidToBytes(key) {
+ const padding = '='.repeat((4-key.length%4)%4);
+ const base64 = (key+padding)
+  .replace(/-/g,'+').replace(/_/g,'/');
+ return Uint8Array.from(atob(base64), c=>c.charCodeAt(0));
+}
+
 $('notifications').onclick=async()=>{
- if(!('Notification' in window)){
-  status('Браузер не поддерживает системные уведомления. Напоминания внутри приложения работают.');
-  return;
+ try {
+  if(!user) throw new Error('Войдите в аккаунт');
+
+  if(!('serviceWorker' in navigator) ||
+     !('PushManager' in window) ||
+     !('Notification' in window)){
+   throw new Error('Push не поддерживается');
+  }
+
+  const permission=await Notification.requestPermission();
+
+  if(permission!=='granted'){
+   throw new Error('Уведомления запрещены');
+  }
+
+  const reg=await navigator.serviceWorker.ready;
+  const old=await reg.pushManager.getSubscription();
+
+  if(old){
+   const {error}=await db.from('push_subscriptions')
+    .delete().eq('user_id',user.id)
+    .eq('endpoint',old.endpoint);
+   if(error) throw error;
+   await old.unsubscribe();
+  }
+
+  const sub=await reg.pushManager.subscribe({
+   userVisibleOnly:true,
+   applicationServerKey:vapidToBytes(VAPID_PUBLIC_KEY)
+  });
+
+  const json=sub.toJSON();
+
+  const {error}=await db.from('push_subscriptions')
+   .insert({
+    user_id:user.id,
+    endpoint:json.endpoint,
+    p256dh:json.keys.p256dh,
+    auth:json.keys.auth
+   });
+
+  if(error) throw error;
+
+  status('Push-уведомления подключены');
+
+  const result=await db.functions.invoke('send-push',{
+   body:{test:true}
+  });
+
+  if(result.error) throw result.error;
+
+  status('Результат теста: '+JSON.stringify(result.data));
+
+ }catch(e){
+  status('Ошибка Push: '+e.message);
  }
- try{
-  const p=await Notification.requestPermission();
-  status(p==='granted'?
-   'Уведомления разрешены':
-   'Системные уведомления не разрешены');
- }catch(e){status('Ошибка уведомлений: '+e.message)}
 };
+
 
 function checkReminders(){
  if(!user)return;
